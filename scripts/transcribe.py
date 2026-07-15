@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+"""Transcribe audio/video into word-level captions.
+
+Runs Whisper locally (via faster-whisper), nothing is uploaded anywhere.
+Outputs two files next to your input (or at --output):
+  <name>.words.json  - [{"text", "start", "end"}, ...] for the FreeCap editor
+  <name>.words.srt   - one word per subtitle cue
+
+Usage:
+  pip install faster-whisper
+  python3 transcribe.py interview.mp4 --language he
+  python3 transcribe.py voiceover.wav --model medium --language en
+"""
+import argparse
+import json
+import sys
+from pathlib import Path
+
+
+def fmt_ts(sec: float) -> str:
+    ms = round(sec * 1000)
+    h, rem = divmod(ms, 3600000)
+    m, rem = divmod(rem, 60000)
+    s, ms = divmod(rem, 1000)
+    return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("input", help="audio or video file")
+    ap.add_argument("-m", "--model", default="large-v3",
+                    help="Whisper model: tiny/base/small/medium/large-v3, or a HuggingFace model id "
+                         "(e.g. ivrit-ai's Hebrew fine-tunes). Default: large-v3")
+    ap.add_argument("-l", "--language", default=None, help="language code (he, en, ...). Default: auto-detect")
+    ap.add_argument("-o", "--output", default=None, help="output basename (default: input path without extension)")
+    args = ap.parse_args()
+
+    src = Path(args.input)
+    if not src.exists():
+        sys.exit(f"file not found: {src}")
+
+    try:
+        from faster_whisper import WhisperModel
+    except ImportError:
+        sys.exit("faster-whisper is not installed. Run: pip install faster-whisper")
+
+    print(f"loading model {args.model} (first run downloads it)...")
+    model = WhisperModel(args.model, device="auto", compute_type="auto")
+
+    print(f"transcribing {src.name}...")
+    segments, info = model.transcribe(
+        str(src),
+        language=args.language,
+        word_timestamps=True,
+        vad_filter=True,
+    )
+
+    words = []
+    for seg in segments:
+        for w in seg.words or []:
+            text = w.word.strip()
+            if text:
+                words.append({"text": text, "start": round(w.start, 3), "end": round(w.end, 3)})
+
+    if not words:
+        sys.exit("no speech found")
+
+    base = Path(args.output) if args.output else src.with_suffix("")
+    json_path = base.with_suffix(".words.json")
+    srt_path = base.with_suffix(".words.srt")
+
+    json_path.write_text(json.dumps(words, ensure_ascii=False, indent=1), encoding="utf-8")
+
+    srt_lines = []
+    for i, w in enumerate(words, 1):
+        end = max(w["end"], w["start"] + 0.05)
+        srt_lines.append(f"{i}\n{fmt_ts(w['start'])} --> {fmt_ts(end)}\n{w['text']}\n")
+    srt_path.write_text("\n".join(srt_lines), encoding="utf-8")
+
+    print(f"language: {info.language} | {len(words)} words")
+    print(f"wrote {json_path}")
+    print(f"wrote {srt_path}")
+
+
+if __name__ == "__main__":
+    main()
