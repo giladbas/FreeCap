@@ -1,0 +1,845 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FreeCap</title>
+<script src="cep.js"></script>
+<style>
+  :root {
+    --bg: #16181d;
+    --panel: #1f232b;
+    --row: #232833;
+    --row-hover: #2a3040;
+    --row-selected: #34415e;
+    --row-playing: #2d4a3a;
+    --text: #e8eaf0;
+    --dim: #8a93a6;
+    --accent: #6ea8fe;
+    --border: #333a48;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, "Segoe UI", "Heebo", Arial, sans-serif;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 16px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+  header h1 { font-size: 16px; font-weight: 600; margin-inline-end: auto; }
+  button, label.btn {
+    background: #2c3342;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 12px;
+    font-size: 13px;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  button:hover, label.btn:hover { background: #38415a; }
+  button.primary { background: #2d5aa8; border-color: #3a6fc4; }
+  button.primary:hover { background: #366ac2; }
+  input[type=file] { display: none; }
+  #pp-status { font-size: 12px; color: #e8b84b; max-width: 260px; }
+  #pp-lang { background: #2c3342; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 5px; font-family: inherit; }
+
+  #main {
+    flex: 1;
+    display: flex;
+    overflow: hidden;
+  }
+  #list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 8px 16px 40vh 16px;
+  }
+  #side {
+    width: 44%;
+    max-width: 680px;
+    min-width: 320px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px;
+    background: var(--panel);
+    border-inline-start: 1px solid var(--border);
+    overflow-y: auto;
+  }
+  #stage {
+    position: relative;
+    background: #000;
+    border-radius: 10px;
+    overflow: hidden;
+    aspect-ratio: 16 / 9;
+    flex-shrink: 0;
+  }
+  #stage.portrait { aspect-ratio: 9 / 16; max-height: 62vh; align-self: center; width: auto; min-width: 200px; }
+  #media {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+  #caption-overlay {
+    position: absolute;
+    bottom: 14%;
+    left: 0;
+    right: 0;
+    text-align: center;
+    pointer-events: none;
+    z-index: 2;
+    padding: 0 5%;
+  }
+  #caption-overlay span {
+    display: inline-block;
+    color: #fff;
+    font-size: clamp(20px, 2.6vw, 44px);
+    font-weight: 700;
+    line-height: 1.3;
+    text-shadow: 0 0 8px rgba(0,0,0,.9), 0 2px 4px rgba(0,0,0,.9);
+    background: rgba(0,0,0,.35);
+    border-radius: 8px;
+    padding: 2px 14px;
+  }
+  #caption-overlay span:empty { display: none; }
+  #side-controls {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  #follow-label { font-size: 12px; color: var(--dim); display: flex; align-items: center; gap: 4px; cursor: pointer; user-select: none; }
+  #rate { background: #2c3342; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 4px; font-family: inherit; }
+  #media-name { font-size: 11px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #offset-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    color: var(--dim);
+    background: #1a1e26;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+  }
+  .offset-title { color: var(--text); font-weight: 600; }
+  #offset {
+    width: 70px;
+    background: #2c3342;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 4px 6px;
+    font-family: inherit;
+    direction: ltr;
+    text-align: center;
+  }
+  #offset-controls button { padding: 4px 10px; font-size: 12px; }
+  .offset-hint { flex-basis: 100%; font-size: 11px; }
+
+  .cue {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 5px 10px;
+    border-radius: 6px;
+    background: var(--row);
+    margin-bottom: 3px;
+    cursor: pointer;
+    border: 1px solid transparent;
+  }
+  .cue:hover { background: var(--row-hover); }
+  .cue.selected { background: var(--row-selected); border-color: var(--accent); }
+  .cue.playing { border-color: #4caf7d; }
+  .cue.playing:not(.selected) { background: var(--row-playing); }
+  .cue .num { color: var(--dim); font-size: 11px; min-width: 30px; text-align: center; }
+  .cue .time {
+    direction: ltr;
+    font-family: "SF Mono", Menlo, monospace;
+    font-size: 11px;
+    color: var(--dim);
+    min-width: 150px;
+    text-align: left;
+  }
+  .cue .time:hover { color: var(--accent); }
+  .cue .text { flex: 1; font-size: 16px; }
+  .cue .text input {
+    width: 100%;
+    background: #141821;
+    color: var(--text);
+    border: 1px solid var(--accent);
+    border-radius: 4px;
+    font-size: 16px;
+    font-family: inherit;
+    padding: 2px 6px;
+  }
+  .cue .wc { color: var(--dim); font-size: 11px; min-width: 44px; text-align: center; }
+  footer {
+    padding: 8px 16px;
+    background: var(--panel);
+    border-top: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--dim);
+    display: flex;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  kbd {
+    background: #2c3342;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 1px 6px;
+    font-family: inherit;
+    font-size: 11px;
+  }
+  #toast {
+    position: fixed;
+    bottom: 70px;
+    right: 50%;
+    transform: translateX(50%);
+    background: #2d5aa8;
+    color: #fff;
+    padding: 8px 18px;
+    border-radius: 8px;
+    font-size: 13px;
+    opacity: 0;
+    transition: opacity .25s;
+    pointer-events: none;
+    z-index: 10;
+  }
+  #toast.show { opacity: 1; }
+  .empty {
+    text-align: center;
+    color: var(--dim);
+    padding: 60px 20px;
+    font-size: 15px;
+    line-height: 1.8;
+  }
+  @media (max-width: 900px) {
+    #main { flex-direction: column; }
+    #side { width: 100%; max-width: none; border-inline-start: none; border-bottom: 1px solid var(--border); }
+    #stage { max-height: 40vh; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>FreeCap</h1>
+  <select id="pp-lang" title="שפת התמלול">
+    <option value="he" selected>עברית</option>
+    <option value="">זיהוי אוטומטי</option>
+    <option value="en">English</option>
+  </select>
+  <button id="pp-transcribe" class="primary">תמלל מהטיימליין</button>
+  <button id="pp-send">שלח לפרויקט</button>
+  <span id="pp-status"></span>
+  <label class="btn" title="טעינת קובץ וידאו או אודיו">טען וידאו/אודיו<input type="file" id="load-media" accept="video/*,audio/*"></label>
+  <label class="btn" title="טעינת קובץ SRT אחר">טען SRT/JSON<input type="file" id="load-srt" accept=".srt,.json"></label>
+  <button id="export-json">ייצוא JSON</button>
+  <button id="export-srt" class="primary">ייצוא SRT</button>
+</header>
+<div id="main">
+  <div id="list"></div>
+  <div id="side">
+    <div id="stage">
+      <video id="media" controls preload="auto" playsinline></video>
+      <div id="caption-overlay"><span id="caption-text"></span></div>
+    </div>
+    <div id="side-controls">
+      <select id="rate">
+        <option value="0.75">0.75x</option>
+        <option value="1" selected>1x</option>
+        <option value="1.25">1.25x</option>
+        <option value="1.5">1.5x</option>
+      </select>
+      <label id="follow-label"><input type="checkbox" id="follow" checked> עקוב אחרי הנגינה</label>
+      <span id="media-name"></span>
+    </div>
+    <div id="offset-controls">
+      <span class="offset-title">היסט כללי:</span>
+      <button id="offset-minus" title="הכתוביות יופיעו מוקדם יותר">-50</button>
+      <input type="number" id="offset" value="0" step="10"> ms
+      <button id="offset-plus" title="הכתוביות יופיעו מאוחר יותר">+50</button>
+      <button id="offset-bake" title="מקבע את ההיסט בתוך זמני הכתוביות ומאפס את השדה">קבע בכתוביות</button>
+      <span class="offset-hint">הכתוביות מקדימות? תן היסט חיובי. הייצוא כולל את ההיסט אוטומטית.</span>
+    </div>
+  </div>
+</div>
+<footer>
+  <span><kbd>&uarr;</kbd><kbd>&darr;</kbd> ניווט</span>
+  <span><kbd>Shift</kbd>+<kbd>&uarr;/&darr;</kbd> בחירת טווח</span>
+  <span><kbd>M</kbd> איחוד</span>
+  <span><kbd>S</kbd> פיצול</span>
+  <span><kbd>Enter</kbd> עריכה</span>
+  <span><kbd>P</kbd> נגן כתובית</span>
+  <span><kbd>Space</kbd> נגן/עצור</span>
+  <span><kbd>Delete</kbd> מחיקה</span>
+  <span><kbd>&#8984;Z</kbd> ביטול</span>
+  <span><kbd>&#8984;&#8679;Z</kbd> שחזור</span>
+  <span><kbd>Alt</kbd>+<kbd>&larr;/&rarr;</kbd> הזזת תזמון 50ms (עם Shift: 10ms)</span>
+</footer>
+<div id="toast"></div>
+
+<script>
+// ---- data (embedded at build time) ----
+let cues = [];
+let exportName = 'captions';
+
+const audioEl = document.getElementById('media');
+
+// ---- state ----
+let sel = 0;
+let anchor = 0;
+let editing = false;
+let undoStack = [];
+let redoStack = [];
+let cueEndStop = null;
+let offsetMs = 0;
+
+function offSec() { return offsetMs / 1000; }
+
+const listEl = document.getElementById('list');
+const toastEl = document.getElementById('toast');
+const captionEl = document.getElementById('caption-text');
+const stageEl = document.getElementById('stage');
+
+function toast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastEl._t);
+  toastEl._t = setTimeout(() => toastEl.classList.remove('show'), 1600);
+}
+
+function pushUndo() {
+  undoStack.push(JSON.stringify(cues));
+  if (undoStack.length > 200) undoStack.shift();
+  redoStack = [];
+}
+
+function undo() {
+  if (!undoStack.length) { toast('אין מה לבטל'); return; }
+  redoStack.push(JSON.stringify(cues));
+  cues = JSON.parse(undoStack.pop());
+  sel = Math.min(sel, cues.length - 1);
+  anchor = sel;
+  render();
+  toast('בוטל');
+}
+
+function redo() {
+  if (!redoStack.length) { toast('אין מה לשחזר'); return; }
+  undoStack.push(JSON.stringify(cues));
+  cues = JSON.parse(redoStack.pop());
+  sel = Math.min(sel, cues.length - 1);
+  anchor = sel;
+  render();
+  toast('שוחזר');
+}
+
+function ts(sec) {
+  const ms = Math.round(sec * 1000);
+  const h = Math.floor(ms / 3600000);
+  const m = Math.floor(ms % 3600000 / 60000);
+  const s = Math.floor(ms % 60000 / 1000);
+  const r = ms % 1000;
+  const p = (n, w) => String(n).padStart(w, '0');
+  return `${p(h,2)}:${p(m,2)}:${p(s,2)},${p(r,3)}`;
+}
+
+function tsShort(sec) {
+  const m = Math.floor(sec / 60);
+  const s = (sec % 60).toFixed(2).padStart(5, '0');
+  return `${m}:${s}`;
+}
+
+function selRange() {
+  return [Math.min(anchor, sel), Math.max(anchor, sel)];
+}
+
+// ---- rendering ----
+function render() {
+  const [lo, hi] = selRange();
+  listEl.innerHTML = '';
+  if (!cues.length) {
+    listEl.innerHTML = '<div class="empty">טען קובץ SRT או JSON כדי להתחיל,<br>ווידאו או אודיו בשביל תצוגה מקדימה</div>';
+    return;
+  }
+  cues.forEach((c, i) => {
+    const row = document.createElement('div');
+    row.className = 'cue';
+    row.dataset.i = i;
+    if (i >= lo && i <= hi) row.classList.add('selected');
+
+    const num = document.createElement('span');
+    num.className = 'num';
+    num.textContent = i + 1;
+
+    const time = document.createElement('span');
+    time.className = 'time';
+    time.textContent = `${tsShort(c.start)} → ${tsShort(c.end)}`;
+    time.title = 'לחיצה מזיזה את הנגן לכאן';
+
+    const text = document.createElement('span');
+    text.className = 'text';
+    text.textContent = c.text;
+
+    const wc = document.createElement('span');
+    wc.className = 'wc';
+    const n = c.text.trim().split(/\s+/).filter(Boolean).length;
+    wc.textContent = n > 1 ? n + ' מילים' : '';
+
+    row.append(num, time, text, wc);
+    listEl.appendChild(row);
+  });
+  highlightPlaying();
+}
+
+function updateRow(i) {
+  const row = listEl.querySelector(`[data-i="${i}"]`);
+  if (!row) return;
+  row.querySelector('.text').textContent = cues[i].text;
+  const n = cues[i].text.trim().split(/\s+/).filter(Boolean).length;
+  row.querySelector('.wc').textContent = n > 1 ? n + ' מילים' : '';
+}
+
+function scrollToSel() {
+  const row = listEl.querySelector(`[data-i="${sel}"]`);
+  if (row) row.scrollIntoView({ block: 'nearest' });
+}
+
+function setSel(i, extend) {
+  if (!cues.length) return;
+  sel = Math.max(0, Math.min(cues.length - 1, i));
+  if (!extend) anchor = sel;
+  const [lo, hi] = selRange();
+  listEl.querySelectorAll('.cue').forEach(r => {
+    const k = +r.dataset.i;
+    r.classList.toggle('selected', k >= lo && k <= hi);
+  });
+  scrollToSel();
+}
+
+// ---- editing operations ----
+function mergeSelection() {
+  if (!cues.length) return;
+  let [lo, hi] = selRange();
+  if (lo === hi) {
+    if (hi >= cues.length - 1) { toast('אין כתובית הבאה לאחד איתה'); return; }
+    hi = lo + 1;
+  }
+  pushUndo();
+  const merged = {
+    text: cues.slice(lo, hi + 1).map(c => c.text).join(' '),
+    start: cues[lo].start,
+    end: cues[hi].end,
+  };
+  cues.splice(lo, hi - lo + 1, merged);
+  sel = anchor = lo;
+  render();
+  toast(`אוחדו ${hi - lo + 1} כתוביות`);
+}
+
+function splitCue() {
+  if (!cues.length) return;
+  const [lo, hi] = selRange();
+  if (lo !== hi) { toast('פיצול עובד על כתובית אחת'); return; }
+  const c = cues[lo];
+  const words = c.text.trim().split(/\s+/).filter(Boolean);
+  if (words.length < 2) { toast('מילה אחת, אין מה לפצל'); return; }
+  pushUndo();
+  const dur = c.end - c.start;
+  const totalLen = words.reduce((a, w) => a + w.length, 0);
+  const parts = [];
+  let t = c.start;
+  words.forEach((w, k) => {
+    const d = dur * (w.length / totalLen);
+    const end = k === words.length - 1 ? c.end : t + d;
+    parts.push({ text: w, start: +t.toFixed(3), end: +end.toFixed(3) });
+    t = end;
+  });
+  cues.splice(lo, 1, ...parts);
+  sel = anchor = lo;
+  render();
+  toast(`פוצל ל-${words.length} מילים`);
+}
+
+function deleteSelection() {
+  const [lo, hi] = selRange();
+  pushUndo();
+  cues.splice(lo, hi - lo + 1);
+  sel = anchor = Math.max(0, Math.min(lo, cues.length - 1));
+  render();
+  toast('נמחק');
+}
+
+function startEdit() {
+  if (!cues.length) return;
+  const [lo, hi] = selRange();
+  if (lo !== hi) return;
+  const row = listEl.querySelector(`[data-i="${lo}"]`);
+  if (!row || editing) return;
+  editing = true;
+  const textEl = row.querySelector('.text');
+  const input = document.createElement('input');
+  input.value = cues[lo].text;
+  textEl.textContent = '';
+  textEl.appendChild(input);
+  input.focus();
+  input.select();
+
+  const commit = () => {
+    if (!editing) return;
+    editing = false;
+    const v = input.value.trim();
+    if (v !== cues[lo].text && v !== '') {
+      pushUndo();
+      cues[lo].text = v;
+    }
+    updateRow(lo);
+  };
+  input.addEventListener('keydown', e => {
+    e.stopPropagation();
+    if (e.key === 'Enter') { commit(); }
+    if (e.key === 'Escape') { editing = false; updateRow(lo); }
+  });
+  input.addEventListener('blur', commit);
+}
+
+// ---- playback ----
+function playCue() {
+  if (!cues.length) return;
+  const [lo] = selRange();
+  const c = cues[lo];
+  audioEl.currentTime = Math.max(0, c.start + offSec());
+  cueEndStop = c.end + offSec();
+  audioEl.play().catch(() => toast('טען קודם וידאו או אודיו'));
+}
+
+audioEl.addEventListener('timeupdate', () => {
+  if (cueEndStop !== null && audioEl.currentTime >= cueEndStop) {
+    audioEl.pause();
+    cueEndStop = null;
+  }
+  highlightPlaying();
+});
+
+audioEl.addEventListener('loadedmetadata', () => {
+  const v = audioEl.videoWidth, h = audioEl.videoHeight;
+  if (v && h) stageEl.classList.toggle('portrait', h > v);
+});
+
+function currentCueIndex() {
+  const t = audioEl.currentTime - offSec();
+  for (let i = 0; i < cues.length; i++) {
+    if (t >= cues[i].start && t < cues[i].end) return i;
+  }
+  return -1;
+}
+
+function highlightPlaying() {
+  const playingIdx = currentCueIndex();
+  captionEl.textContent = playingIdx >= 0 ? cues[playingIdx].text : '';
+  listEl.querySelectorAll('.cue.playing').forEach(r => r.classList.remove('playing'));
+  if (playingIdx >= 0) {
+    const row = listEl.querySelector(`[data-i="${playingIdx}"]`);
+    if (row) {
+      row.classList.add('playing');
+      if (document.getElementById('follow').checked && !audioEl.paused) {
+        row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }
+    }
+  }
+}
+
+document.getElementById('rate').addEventListener('change', e => {
+  audioEl.playbackRate = +e.target.value;
+});
+
+// ---- global offset ----
+const offsetInput = document.getElementById('offset');
+function setOffset(v) {
+  offsetMs = Math.round(v);
+  offsetInput.value = offsetMs;
+  highlightPlaying();
+}
+offsetInput.addEventListener('change', () => setOffset(+offsetInput.value || 0));
+offsetInput.addEventListener('keydown', e => e.stopPropagation());
+document.getElementById('offset-minus').addEventListener('click', () => setOffset(offsetMs - 50));
+document.getElementById('offset-plus').addEventListener('click', () => setOffset(offsetMs + 50));
+document.getElementById('offset-bake').addEventListener('click', () => {
+  if (!offsetMs) { toast('ההיסט אפס, אין מה לקבע'); return; }
+  pushUndo();
+  cues.forEach(c => {
+    c.start = Math.max(0, +(c.start + offSec()).toFixed(3));
+    c.end = Math.max(c.start + 0.05, +(c.end + offSec()).toFixed(3));
+  });
+  const applied = offsetMs;
+  setOffset(0);
+  render();
+  toast(`היסט של ${applied}ms נקבע בכל הכתוביות`);
+});
+
+// nudge timing of selected cues
+function nudgeSelection(ms) {
+  const [lo, hi] = selRange();
+  pushUndo();
+  for (let i = lo; i <= hi; i++) {
+    cues[i].start = Math.max(0, +(cues[i].start + ms / 1000).toFixed(3));
+    cues[i].end = Math.max(cues[i].start + 0.05, +(cues[i].end + ms / 1000).toFixed(3));
+  }
+  for (let i = lo; i <= hi; i++) {
+    const row = listEl.querySelector(`[data-i="${i}"]`);
+    if (row) row.querySelector('.time').textContent = `${tsShort(cues[i].start)} → ${tsShort(cues[i].end)}`;
+  }
+  toast(`${ms > 0 ? '+' : ''}${ms}ms`);
+}
+
+// ---- mouse ----
+listEl.addEventListener('click', e => {
+  const row = e.target.closest('.cue');
+  if (!row) return;
+  const i = +row.dataset.i;
+  if (e.target.classList.contains('time')) {
+    audioEl.currentTime = Math.max(0, cues[i].start + offSec());
+    setSel(i, false);
+    highlightPlaying();
+    return;
+  }
+  setSel(i, e.shiftKey);
+});
+listEl.addEventListener('dblclick', e => {
+  const row = e.target.closest('.cue');
+  if (!row) return;
+  setSel(+row.dataset.i, false);
+  startEdit();
+});
+
+// ---- keyboard ----
+document.addEventListener('keydown', e => {
+  if (editing) return;
+  const mod = e.metaKey || e.ctrlKey;
+  if (mod && e.key.toLowerCase() === 'z') {
+    e.preventDefault();
+    e.shiftKey ? redo() : undo();
+    return;
+  }
+  if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); exportSrt(); return; }
+  if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+    e.preventDefault();
+    const step = e.shiftKey ? 10 : 50;
+    nudgeSelection(e.key === 'ArrowRight' ? step : -step);
+    return;
+  }
+  switch (e.key) {
+    case 'ArrowUp':   e.preventDefault(); setSel(sel - 1, e.shiftKey); break;
+    case 'ArrowDown': e.preventDefault(); setSel(sel + 1, e.shiftKey); break;
+    case 'Enter':     e.preventDefault(); startEdit(); break;
+    case ' ':
+      e.preventDefault();
+      cueEndStop = null;
+      audioEl.paused ? audioEl.play().catch(() => toast('טען קודם וידאו או אודיו')) : audioEl.pause();
+      break;
+    case 'Delete':
+    case 'Backspace': e.preventDefault(); deleteSelection(); break;
+    default:
+      switch (e.key.toLowerCase()) {
+        case 'm': case 'צ': e.preventDefault(); mergeSelection(); break;
+        case 's': case 'ד': e.preventDefault(); splitCue(); break;
+        case 'p': case 'פ': e.preventDefault(); playCue(); break;
+      }
+  }
+});
+
+// ---- import / export ----
+function download(name, content, type) {
+  const blob = new Blob([content], { type });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+function exportSrt() {
+  const out = cues.map((c, i) => {
+    const s = Math.max(0, c.start + offSec());
+    const e = Math.max(s + 0.05, c.end + offSec());
+    return `${i + 1}\n${ts(s)} --> ${ts(e)}\n${c.text}\n`;
+  }).join('\n');
+  download(exportName + '.srt', out, 'text/plain;charset=utf-8');
+  toast(offsetMs ? `SRT ירד, כולל היסט של ${offsetMs}ms` : 'SRT ירד לתיקיית ההורדות');
+}
+
+function exportJson() {
+  const data = cues.map(c => ({
+    text: c.text,
+    start: Math.max(0, +(c.start + offSec()).toFixed(3)),
+    end: Math.max(0.05, +(c.end + offSec()).toFixed(3)),
+  }));
+  download(exportName + '.json', JSON.stringify(data, null, 1), 'application/json');
+  toast('JSON ירד לתיקיית ההורדות');
+}
+
+document.getElementById('export-srt').addEventListener('click', exportSrt);
+document.getElementById('export-json').addEventListener('click', exportJson);
+
+function parseSrtTime(t) {
+  const m = t.trim().match(/(\d+):(\d+):(\d+)[,.](\d+)/);
+  return +m[1] * 3600 + +m[2] * 60 + +m[3] + +m[4] / 1000;
+}
+
+document.getElementById('load-srt').addEventListener('change', async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const txt = await f.text();
+  if (f.name.toLowerCase().endsWith('.json')) {
+    try {
+      const data = JSON.parse(txt);
+      if (!Array.isArray(data) || !data.every(c => typeof c.text === 'string' && typeof c.start === 'number' && typeof c.end === 'number')) throw 0;
+      pushUndo();
+      cues = data;
+      exportName = f.name.replace(/\.json$/i, '') + ' - edited';
+      sel = anchor = 0;
+      render();
+      toast(`נטענו ${data.length} כתוביות`);
+    } catch { toast('JSON לא תקין: צריך מערך של {text, start, end}'); }
+    e.target.value = '';
+    return;
+  }
+  const blocks = txt.replace(/\r/g, '').split(/\n\n+/).filter(b => b.trim());
+  const parsed = [];
+  for (const b of blocks) {
+    const lines = b.split('\n').filter(l => l.trim() !== '');
+    const timeIdx = lines.findIndex(l => l.includes('-->'));
+    if (timeIdx < 0) continue;
+    const [a, z] = lines[timeIdx].split('-->');
+    parsed.push({
+      text: lines.slice(timeIdx + 1).join(' ').trim(),
+      start: parseSrtTime(a),
+      end: parseSrtTime(z),
+    });
+  }
+  if (!parsed.length) { toast('לא הצלחתי לקרוא את הקובץ'); return; }
+  pushUndo();
+  cues = parsed;
+  exportName = f.name.replace(/\.srt$/i, '') + ' - edited';
+  sel = anchor = 0;
+  render();
+  toast(`נטענו ${parsed.length} כתוביות`);
+  e.target.value = '';
+});
+
+document.getElementById('load-media').addEventListener('change', e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  audioEl.src = URL.createObjectURL(f);
+  document.getElementById('media-name').textContent = f.name;
+  toast('המדיה נטענה');
+  e.target.value = '';
+});
+
+window.addEventListener('beforeunload', e => {
+  if (undoStack.length) { e.preventDefault(); e.returnValue = ''; }
+});
+
+
+// ---- Premiere (CEP) integration ----
+const PP = window.FC_CEP && window.FC_CEP.available;
+const ppStatus = document.getElementById('pp-status');
+function ppSay(msg) { ppStatus.textContent = msg; }
+function shq(s) { return "'" + String(s).replace(/'/g, "'\\''") + "'"; }
+
+document.getElementById('pp-transcribe').addEventListener('click', () => {
+  if (!PP) { toast('הכפתור הזה עובד רק בתוך פרימייר'); return; }
+  window.FC_CEP.evalScript('FC_getSequenceMedia()', res => {
+    let info;
+    try { info = JSON.parse(res); } catch { ppSay('תשובה לא צפויה מפרימייר: ' + String(res).slice(0, 80)); return; }
+    if (info.error === 'no_sequence') { ppSay('אין סיקוונס פתוח'); return; }
+    if (info.error) { ppSay(info.error); return; }
+    if (!info.paths || !info.paths.length) { ppSay('לא נמצאו קליפים עם מדיה בסיקוונס'); return; }
+    const mediaPath = info.paths[0];
+    if (info.paths.length > 1) toast(`נמצאו ${info.paths.length} קבצי מדיה, מתמלל את הראשון (בחר קליפ בטיימליין כדי לקבוע)`);
+
+    audioEl.src = 'file://' + encodeURI(mediaPath);
+    document.getElementById('media-name').textContent = mediaPath.split('/').pop();
+
+    const path = window.FC_CEP.nodeRequire('path');
+    const fs = window.FC_CEP.nodeRequire('fs');
+    const cp = window.FC_CEP.nodeRequire('child_process');
+    const realExt = fs.realpathSync(window.FC_CEP.extensionPath());
+    const script = path.join(path.resolve(realExt, '..'), 'scripts', 'transcribe.py');
+    const lang = document.getElementById('pp-lang').value;
+    const cmd = 'python3 ' + shq(script) + ' ' + shq(mediaPath) + (lang ? ' --language ' + lang : '');
+
+    ppSay('מתמלל... הרצה ראשונה מורידה מודל, זה יכול לקחת כמה דקות');
+    document.getElementById('pp-transcribe').disabled = true;
+    const child = cp.spawn('/bin/zsh', ['-lc', cmd]);
+    let errbuf = '';
+    child.stderr.on('data', d => { errbuf += d; });
+    child.stdout.on('data', d => {
+      const line = String(d).trim().split('\n').pop();
+      if (line) ppSay(line.slice(0, 80));
+    });
+    child.on('close', code => {
+      document.getElementById('pp-transcribe').disabled = false;
+      if (code !== 0) {
+        const lastErr = errbuf.split('\n').filter(Boolean).pop() || ('exit ' + code);
+        ppSay('התמלול נכשל: ' + lastErr.slice(0, 120));
+        return;
+      }
+      const jsonPath = mediaPath.replace(/\.[^.\/]+$/, '') + '.words.json';
+      try {
+        const data = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
+        pushUndo();
+        cues = data;
+        exportName = (info.sequence || 'captions') + ' - freecap';
+        sel = anchor = 0;
+        render();
+        setSel(0, false);
+        ppSay('');
+        toast(`תומללו ${data.length} מילים`);
+      } catch (e) { ppSay('לא מצאתי את קובץ התמלול: ' + jsonPath); }
+    });
+  });
+});
+
+document.getElementById('pp-send').addEventListener('click', () => {
+  if (!PP) { toast('הכפתור הזה עובד רק בתוך פרימייר'); return; }
+  if (!cues.length) { toast('אין כתוביות לשלוח'); return; }
+  const fs = window.FC_CEP.nodeRequire('fs');
+  const os = window.FC_CEP.nodeRequire('os');
+  const path = window.FC_CEP.nodeRequire('path');
+  const out = cues.map((c, i) => {
+    const s = Math.max(0, c.start + offSec());
+    const e = Math.max(s + 0.05, c.end + offSec());
+    return `${i + 1}\n${ts(s)} --> ${ts(e)}\n${c.text}\n`;
+  }).join('\n');
+  const srtPath = path.join(os.tmpdir(), exportName.replace(/[\/:*?"<>|]/g, '-') + '.srt');
+  fs.writeFileSync(srtPath, out, 'utf8');
+  const arg = srtPath.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  window.FC_CEP.evalScript('FC_importFile("' + arg + '")', res => {
+    let r; try { r = JSON.parse(res); } catch { r = {}; }
+    if (r.ok) toast('ה-SRT יובא לפרויקט, גרור אותו לטיימליין ופרימייר יפתח טראק כתוביות');
+    else toast('הייבוא נכשל: ' + (r.error || String(res).slice(0, 80)));
+  });
+});
+
+render();
+setSel(0, false);
+</script>
+</body>
+</html>

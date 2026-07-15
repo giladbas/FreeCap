@@ -49,9 +49,27 @@ There is also a global offset control: if all captions run slightly ahead of the
 python3 scripts/embed.py my-video.words.json narration.m4a -o "review copy.html"
 ```
 
+## Premiere Pro panel
+
+FreeCap runs as a panel inside Premiere (macOS, CEP):
+
+```bash
+pip3 install faster-whisper
+./premiere/install-mac.sh
+# restart Premiere, then: Window > Extensions > FreeCap
+```
+
+The panel adds two buttons on top of the editor:
+
+- **תמלל מהטיימליין** - grabs the media of the selected clip in the active sequence (or the first audio clip if nothing is selected), runs Whisper locally, and loads the words straight into the editor with the clip in the preview player.
+- **שלח לפרויקט** - writes the final SRT and imports it into your project panel. Drag it onto the sequence and Premiere opens a native caption track, styled via Essential Graphics.
+
+The panel is unsigned during development, so the install script enables Adobe's PlayerDebugMode. First transcription downloads the Whisper model (~3 GB for large-v3).
+
 ## Roadmap
 
-- Premiere Pro panel (CEP): transcribe the active sequence, edit in-panel, send captions back to the timeline
+- Windows install script
+- Bundled whisper.cpp so Python is not required
 - English UI toggle
 - Styled caption presets for the overlay preview
 
