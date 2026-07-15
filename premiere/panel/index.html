@@ -1002,6 +1002,27 @@ document.getElementById('pp-send').addEventListener('click', () => {
   });
 });
 
+// ---- environment self-check on panel open ----
+if (PP) {
+  try {
+    const cp = window.FC_CEP.nodeRequire('child_process');
+    const check = cp.spawn('/bin/zsh', ['-lc',
+      'command -v python3 >/dev/null || { echo NO_PY; exit 0; }; ' +
+      'python3 -c "import faster_whisper" 2>/dev/null && echo READY || echo NO_FW']);
+    let out = '';
+    check.stdout.on('data', d => out += d);
+    check.on('close', () => {
+      out = out.trim();
+      if (out === 'NO_PY') jobError('לא נמצא Python במחשב', 'התקן מ-python.org, ואז בטרמינל: pip3 install faster-whisper');
+      else if (out === 'NO_FW') jobError('חסרה ספריית התמלול', 'פתח טרמינל והרץ: pip3 install faster-whisper');
+      // READY: stay quiet, everything works
+    });
+    check.on('error', e => jobError('לא מצליח להריץ פקודות מקומיות', String(e).slice(0, 120)));
+  } catch (e) {
+    jobError('Node לא פעיל בפאנל הזה', 'תקלת סביבה של CEP, לא שלך. ספר לי ואעבור למסלול חלופי.');
+  }
+}
+
 render();
 setSel(0, false);
 </script>
