@@ -33,36 +33,55 @@ def main() -> None:
                          "(e.g. ivrit-ai's Hebrew fine-tunes). Default: large-v3")
     ap.add_argument("-l", "--language", default=None, help="language code (he, en, ...). Default: auto-detect")
     ap.add_argument("-o", "--output", default=None, help="output basename (default: input path without extension)")
+    ap.add_argument("--progress", action="store_true",
+                    help="emit machine-readable progress lines (FC STAGE/PROGRESS/RESULT) for the Premiere panel")
     args = ap.parse_args()
+
+    def fc(msg):
+        if args.progress:
+            print("FC " + msg, flush=True)
 
     src = Path(args.input)
     if not src.exists():
+        fc("ERROR file_not_found")
         sys.exit(f"file not found: {src}")
 
     try:
         from faster_whisper import WhisperModel
     except ImportError:
+        fc("ERROR no_faster_whisper")
         sys.exit("faster-whisper is not installed. Run: pip install faster-whisper")
 
-    print(f"loading model {args.model} (first run downloads it)...")
+    fc("STAGE model")
+    print(f"loading model {args.model} (first run downloads it)...", flush=True)
     model = WhisperModel(args.model, device="auto", compute_type="auto")
 
-    print(f"transcribing {src.name}...")
+    fc("STAGE transcribe")
+    print(f"transcribing {src.name}...", flush=True)
     segments, info = model.transcribe(
         str(src),
         language=args.language,
         word_timestamps=True,
         vad_filter=True,
     )
+    total = info.duration or 0
+    fc(f"DURATION {total:.1f}")
 
     words = []
+    last_pct = -1
     for seg in segments:
         for w in seg.words or []:
             text = w.word.strip()
             if text:
                 words.append({"text": text, "start": round(w.start, 3), "end": round(w.end, 3)})
+        if total > 0:
+            pct = min(100, int(seg.end / total * 100))
+            if pct > last_pct:
+                last_pct = pct
+                fc(f"PROGRESS {pct} {seg.end:.1f}")
 
     if not words:
+        fc("ERROR no_speech")
         sys.exit("no speech found")
 
     base = Path(args.output) if args.output else src.with_suffix("")
@@ -77,6 +96,7 @@ def main() -> None:
         srt_lines.append(f"{i}\n{fmt_ts(w['start'])} --> {fmt_ts(end)}\n{w['text']}\n")
     srt_path.write_text("\n".join(srt_lines), encoding="utf-8")
 
+    fc(f"RESULT {json_path}")
     print(f"language: {info.language} | {len(words)} words")
     print(f"wrote {json_path}")
     print(f"wrote {srt_path}")

@@ -52,8 +52,48 @@
   button.primary { background: #2d5aa8; border-color: #3a6fc4; }
   button.primary:hover { background: #366ac2; }
   input[type=file] { display: none; }
-  #pp-status { font-size: 12px; color: #e8b84b; max-width: 260px; }
   #pp-lang { background: #2c3342; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 5px; font-family: inherit; }
+  #pp-job {
+    background: #1a1e26;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  #pp-job.pp-hidden { display: none; }
+  #pp-job.pp-error { border-color: #a04545; }
+  #pp-job.pp-error #pp-job-title { color: #ff9a9a; }
+  .pp-job-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  #pp-job-title { font-size: 13px; font-weight: 600; }
+  #pp-job-detail { font-size: 12px; color: var(--dim); line-height: 1.5; }
+  #pp-bar { height: 6px; background: #10131a; border-radius: 3px; overflow: hidden; }
+  #pp-bar.pp-hidden { display: none; }
+  #pp-bar-fill { height: 100%; width: 0; background: var(--accent); border-radius: 3px; transition: width .3s; }
+  #pp-bar-fill.pp-indeterminate {
+    animation: ppslide 1.4s linear infinite;
+    background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  }
+  @keyframes ppslide { from { transform: translateX(100%); } to { transform: translateX(-100%); } }
+  #pp-cancel { padding: 3px 10px; font-size: 12px; }
+  #pp-cancel.pp-hidden { display: none; }
+  .onboard {
+    text-align: right;
+    color: var(--text);
+    background: var(--row);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 18px 22px;
+    margin: 14px auto;
+    max-width: 560px;
+    font-size: 14px;
+    line-height: 1.9;
+  }
+  .onboard h2 { font-size: 16px; margin-bottom: 8px; }
+  .onboard ol { padding-inline-start: 18px; display: flex; flex-direction: column; gap: 6px; }
+  .onboard p { color: var(--dim); margin-top: 10px; font-size: 12.5px; }
 
   #main {
     flex: 1;
@@ -246,7 +286,6 @@
   </select>
   <button id="pp-transcribe" class="primary">תמלל מהטיימליין</button>
   <button id="pp-send">שלח לפרויקט</button>
-  <span id="pp-status"></span>
   <label class="btn" title="טעינת קובץ וידאו או אודיו">טען וידאו/אודיו<input type="file" id="load-media" accept="video/*,audio/*"></label>
   <label class="btn" title="טעינת קובץ SRT אחר">טען SRT/JSON<input type="file" id="load-srt" accept=".srt,.json"></label>
   <button id="export-json">ייצוא JSON</button>
@@ -255,6 +294,14 @@
 <div id="main">
   <div id="list"></div>
   <div id="side">
+    <div id="pp-job" class="pp-hidden">
+      <div class="pp-job-row">
+        <span id="pp-job-title"></span>
+        <button id="pp-cancel">בטל</button>
+      </div>
+      <div id="pp-bar" class="pp-hidden"><div id="pp-bar-fill"></div></div>
+      <div id="pp-job-detail"></div>
+    </div>
     <div id="stage">
       <video id="media" controls preload="auto" playsinline></video>
       <div id="caption-overlay"><span id="caption-text"></span></div>
@@ -317,11 +364,11 @@ const toastEl = document.getElementById('toast');
 const captionEl = document.getElementById('caption-text');
 const stageEl = document.getElementById('stage');
 
-function toast(msg) {
+function toast(msg, ms = 2400) {
   toastEl.textContent = msg;
   toastEl.classList.add('show');
   clearTimeout(toastEl._t);
-  toastEl._t = setTimeout(() => toastEl.classList.remove('show'), 1600);
+  toastEl._t = setTimeout(() => toastEl.classList.remove('show'), ms);
 }
 
 function pushUndo() {
@@ -375,7 +422,16 @@ function render() {
   const [lo, hi] = selRange();
   listEl.innerHTML = '';
   if (!cues.length) {
-    listEl.innerHTML = '<div class="empty">טען קובץ SRT או JSON כדי להתחיל,<br>ווידאו או אודיו בשביל תצוגה מקדימה</div>';
+    listEl.innerHTML = `<div class="onboard">
+      <h2>ככה עובדים עם FreeCap</h2>
+      <ol>
+        <li>פתח סיקוונס וסמן בטיימליין את קליפ הקריינות. בלי בחירה, ניקח את הקליפ הראשון בטראק האודיו.</li>
+        <li>לחץ למעלה על <b>תמלל מהטיימליין</b>. הכל רץ מקומית על המחשב שלך: ההרצה הראשונה מורידה מודל של כ-3GB ולוקחת כמה דקות טובות. מהפעם השנייה נשאר רק התמלול עצמו.</li>
+        <li>ערוך עם המקלדת: חצים לניווט, Shift לבחירת טווח, M מאחד מילים לשורה, S מפצל, Enter מתקן מילה.</li>
+        <li>לחץ <b>שלח לפרויקט</b>, גרור את ה-SRT מחלון הפרויקט לסיקוונס, ופרימייר יפתח טראק כתוביות.</li>
+      </ol>
+      <p>עובד גם בלי פרימייר: טען SRT או JSON עם הכפתורים למעלה.</p>
+    </div>`;
     return;
   }
   cues.forEach((c, i) => {
@@ -759,49 +815,153 @@ window.addEventListener('beforeunload', e => {
 
 // ---- Premiere (CEP) integration ----
 const PP = window.FC_CEP && window.FC_CEP.available;
-const ppStatus = document.getElementById('pp-status');
-function ppSay(msg) { ppStatus.textContent = msg; }
+let ppChild = null;
+
+const jobEl = document.getElementById('pp-job');
+const jobTitle = document.getElementById('pp-job-title');
+const jobDetail = document.getElementById('pp-job-detail');
+const jobBar = document.getElementById('pp-bar');
+const jobFill = document.getElementById('pp-bar-fill');
+const btnTranscribe = document.getElementById('pp-transcribe');
+const btnCancel = document.getElementById('pp-cancel');
+
+function jobShow(title) {
+  jobEl.classList.remove('pp-hidden', 'pp-error');
+  jobTitle.textContent = title;
+  jobDetail.textContent = '';
+  jobBar.classList.add('pp-hidden');
+  jobFill.style.width = '0%';
+  jobFill.classList.remove('pp-indeterminate');
+  btnCancel.classList.remove('pp-hidden');
+}
+function jobIndeterminate(detail) {
+  jobBar.classList.remove('pp-hidden');
+  jobFill.classList.add('pp-indeterminate');
+  jobFill.style.width = '100%';
+  if (detail !== undefined) jobDetail.textContent = detail;
+}
+function jobProgress(pct, detail) {
+  jobBar.classList.remove('pp-hidden');
+  jobFill.classList.remove('pp-indeterminate');
+  jobFill.style.width = pct + '%';
+  if (detail !== undefined) jobDetail.textContent = detail;
+}
+function jobError(msg, fix) {
+  jobEl.classList.remove('pp-hidden');
+  jobEl.classList.add('pp-error');
+  jobBar.classList.add('pp-hidden');
+  jobTitle.textContent = msg;
+  jobDetail.textContent = fix || '';
+  btnCancel.classList.add('pp-hidden');
+}
+function jobHide() { jobEl.classList.add('pp-hidden'); }
+
+function fmtClock(sec) {
+  const m = Math.floor(sec / 60), s = Math.round(sec % 60);
+  return m + ':' + String(s).padStart(2, '0');
+}
 function shq(s) { return "'" + String(s).replace(/'/g, "'\\''") + "'"; }
 
-document.getElementById('pp-transcribe').addEventListener('click', () => {
-  if (!PP) { toast('הכפתור הזה עובד רק בתוך פרימייר'); return; }
+function friendlyError(code, errbuf) {
+  const tail = (errbuf || '').split('\n').filter(Boolean).slice(-3).join(' | ');
+  if (code === 127 || /command not found:?\s*python3/.test(tail))
+    return ['לא נמצא Python במחשב', 'התקן מ-python.org, ואז בטרמינל: pip3 install faster-whisper'];
+  if (/faster-whisper is not installed|no_faster_whisper/.test(tail))
+    return ['חסרה ספריית התמלול', 'פתח טרמינל והרץ: pip3 install faster-whisper'];
+  if (/no_speech/.test(tail))
+    return ['לא זוהה דיבור בקליפ', 'בדוק שבחרת בטיימליין את קליפ הקריינות הנכון'];
+  if (/file_not_found/.test(tail))
+    return ['קובץ המדיה של הקליפ לא נמצא בדיסק', 'אולי המדיה אופליין? בדוק בפרימייר ונסה שוב'];
+  return ['התמלול נכשל (קוד ' + code + ')', tail.slice(0, 180) || 'בלי פלט שגיאה, ספר לי ואבדוק'];
+}
+
+btnCancel.addEventListener('click', () => {
+  if (ppChild) { const c = ppChild; ppChild = null; c.kill('SIGTERM'); }
+  jobHide();
+  btnTranscribe.disabled = false;
+  toast('התמלול בוטל');
+});
+
+btnTranscribe.addEventListener('click', () => {
+  if (!PP) { toast('הכפתור הזה עובד רק בתוך פרימייר. בדפדפן, טען קבצים עם כפתורי הטעינה.', 4000); return; }
   window.FC_CEP.evalScript('FC_getSequenceMedia()', res => {
     let info;
-    try { info = JSON.parse(res); } catch { ppSay('תשובה לא צפויה מפרימייר: ' + String(res).slice(0, 80)); return; }
-    if (info.error === 'no_sequence') { ppSay('אין סיקוונס פתוח'); return; }
-    if (info.error) { ppSay(info.error); return; }
-    if (!info.paths || !info.paths.length) { ppSay('לא נמצאו קליפים עם מדיה בסיקוונס'); return; }
+    try { info = JSON.parse(res); } catch { jobError('פרימייר החזיר תשובה לא צפויה', String(res).slice(0, 120)); return; }
+    if (info.error === 'no_sequence') { jobError('אין סיקוונס פתוח', 'פתח סיקוונס עם קליפ אודיו ונסה שוב'); return; }
+    if (info.error) { jobError('שגיאה מפרימייר', info.error); return; }
+    if (!info.paths || !info.paths.length) { jobError('לא נמצאו קליפים עם מדיה בסיקוונס', 'גרור את קליפ הקריינות לטיימליין ונסה שוב'); return; }
+
     const mediaPath = info.paths[0];
-    if (info.paths.length > 1) toast(`נמצאו ${info.paths.length} קבצי מדיה, מתמלל את הראשון (בחר קליפ בטיימליין כדי לקבוע)`);
+    const mediaName = mediaPath.split('/').pop();
 
     audioEl.src = 'file://' + encodeURI(mediaPath);
-    document.getElementById('media-name').textContent = mediaPath.split('/').pop();
+    document.getElementById('media-name').textContent = mediaName;
 
-    const path = window.FC_CEP.nodeRequire('path');
-    const fs = window.FC_CEP.nodeRequire('fs');
-    const cp = window.FC_CEP.nodeRequire('child_process');
+    let path, fs, cp;
+    try {
+      path = window.FC_CEP.nodeRequire('path');
+      fs = window.FC_CEP.nodeRequire('fs');
+      cp = window.FC_CEP.nodeRequire('child_process');
+    } catch (e) { jobError('Node לא פעיל בפאנל', 'תקלת התקנה של הפאנל, לא שלך'); return; }
+
     const realExt = fs.realpathSync(window.FC_CEP.extensionPath());
     const script = path.join(path.resolve(realExt, '..'), 'scripts', 'transcribe.py');
     const lang = document.getElementById('pp-lang').value;
-    const cmd = 'python3 ' + shq(script) + ' ' + shq(mediaPath) + (lang ? ' --language ' + lang : '');
+    const cmd = 'python3 -u ' + shq(script) + ' ' + shq(mediaPath) + ' --progress' + (lang ? ' --language ' + lang : '');
 
-    ppSay('מתמלל... הרצה ראשונה מורידה מודל, זה יכול לקחת כמה דקות');
-    document.getElementById('pp-transcribe').disabled = true;
+    jobShow('מתמלל: ' + mediaName);
+    jobIndeterminate('מכין את מנוע התמלול...');
+    if (info.paths.length > 1) {
+      jobDetail.textContent = 'נמצאו ' + info.paths.length + ' קבצי מדיה בסיקוונס, מתמלל את הראשון. כדי לבחור אחר, סמן אותו בטיימליין ולחץ שוב.';
+    }
+    btnTranscribe.disabled = true;
+
     const child = cp.spawn('/bin/zsh', ['-lc', cmd]);
-    let errbuf = '';
-    child.stderr.on('data', d => { errbuf += d; });
+    ppChild = child;
+    let errbuf = '', linebuf = '', duration = 0, resultPath = '';
+
     child.stdout.on('data', d => {
-      const line = String(d).trim().split('\n').pop();
-      if (line) ppSay(line.slice(0, 80));
+      linebuf += String(d);
+      const lines = linebuf.split('\n');
+      linebuf = lines.pop();
+      for (const line of lines) {
+        const m = line.match(/^FC (\w+)\s*(.*)$/);
+        if (!m) continue;
+        const kind = m[1], rest = m[2];
+        if (kind === 'STAGE' && rest === 'model') jobIndeterminate('טוען את המודל. בהרצה הראשונה יש הורדה של כ-3GB, סבלנות.');
+        else if (kind === 'STAGE' && rest === 'transcribe') jobIndeterminate('המודל נטען, מתחיל לתמלל...');
+        else if (kind === 'DURATION') duration = parseFloat(rest) || 0;
+        else if (kind === 'PROGRESS') {
+          const parts = rest.split(' ');
+          const pct = +parts[0], at = +parts[1];
+          jobProgress(pct, duration ? ('תומלל ' + fmtClock(at) + ' מתוך ' + fmtClock(duration)) : (pct + '%'));
+        }
+        else if (kind === 'RESULT') resultPath = rest;
+      }
     });
+
+    child.stderr.on('data', d => {
+      errbuf += d;
+      const m = String(d).match(/(\d{1,3})%/);
+      if (m) jobDetail.textContent = 'מוריד את המודל... ' + m[1] + '% (קורה רק בפעם הראשונה)';
+    });
+
+    child.on('error', e => {
+      ppChild = null;
+      btnTranscribe.disabled = false;
+      jobError('לא הצלחתי להריץ את התמלול', String(e).slice(0, 150));
+    });
+
     child.on('close', code => {
-      document.getElementById('pp-transcribe').disabled = false;
+      if (ppChild !== child) return; // canceled by the user
+      ppChild = null;
+      btnTranscribe.disabled = false;
       if (code !== 0) {
-        const lastErr = errbuf.split('\n').filter(Boolean).pop() || ('exit ' + code);
-        ppSay('התמלול נכשל: ' + lastErr.slice(0, 120));
+        const fe = friendlyError(code, errbuf);
+        jobError(fe[0], fe[1]);
         return;
       }
-      const jsonPath = mediaPath.replace(/\.[^.\/]+$/, '') + '.words.json';
+      const jsonPath = resultPath || mediaPath.replace(/\.[^.\/]+$/, '') + '.words.json';
       try {
         const data = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
         pushUndo();
@@ -810,31 +970,35 @@ document.getElementById('pp-transcribe').addEventListener('click', () => {
         sel = anchor = 0;
         render();
         setSel(0, false);
-        ppSay('');
-        toast(`תומללו ${data.length} מילים`);
-      } catch (e) { ppSay('לא מצאתי את קובץ התמלול: ' + jsonPath); }
+        jobHide();
+        toast('תומללו ' + data.length + ' מילים. M מאחד לשורות, Enter מתקן, ובסוף "שלח לפרויקט".', 5000);
+      } catch (e) {
+        jobError('התמלול הסתיים אבל קובץ התוצאה חסר', jsonPath);
+      }
     });
   });
 });
 
 document.getElementById('pp-send').addEventListener('click', () => {
-  if (!PP) { toast('הכפתור הזה עובד רק בתוך פרימייר'); return; }
-  if (!cues.length) { toast('אין כתוביות לשלוח'); return; }
+  if (!PP) { toast('הכפתור הזה עובד רק בתוך פרימייר', 3000); return; }
+  if (!cues.length) { toast('אין כתוביות לשלוח, קודם תמלל או טען קובץ', 3000); return; }
   const fs = window.FC_CEP.nodeRequire('fs');
   const os = window.FC_CEP.nodeRequire('os');
   const path = window.FC_CEP.nodeRequire('path');
   const out = cues.map((c, i) => {
     const s = Math.max(0, c.start + offSec());
     const e = Math.max(s + 0.05, c.end + offSec());
-    return `${i + 1}\n${ts(s)} --> ${ts(e)}\n${c.text}\n`;
+    return (i + 1) + '\n' + ts(s) + ' --> ' + ts(e) + '\n' + c.text + '\n';
   }).join('\n');
   const srtPath = path.join(os.tmpdir(), exportName.replace(/[\/:*?"<>|]/g, '-') + '.srt');
-  fs.writeFileSync(srtPath, out, 'utf8');
+  try {
+    fs.writeFileSync(srtPath, out, 'utf8');
+  } catch (e) { jobError('כתיבת ה-SRT נכשלה', String(e).slice(0, 150)); return; }
   const arg = srtPath.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
   window.FC_CEP.evalScript('FC_importFile("' + arg + '")', res => {
     let r; try { r = JSON.parse(res); } catch { r = {}; }
-    if (r.ok) toast('ה-SRT יובא לפרויקט, גרור אותו לטיימליין ופרימייר יפתח טראק כתוביות');
-    else toast('הייבוא נכשל: ' + (r.error || String(res).slice(0, 80)));
+    if (r.ok) toast('ה-SRT יובא לחלון הפרויקט. גרור אותו לסיקוונס ופרימייר יפתח טראק כתוביות.', 6000);
+    else jobError('הייבוא לפרויקט נכשל', r.error || String(res).slice(0, 120));
   });
 });
 
