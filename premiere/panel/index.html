@@ -145,6 +145,7 @@
   }
   #caption-overlay span {
     display: inline-block;
+    white-space: pre-line;
     color: #fff;
     font-size: clamp(20px, 2.6vw, 44px);
     font-weight: 700;
@@ -190,6 +191,41 @@
   }
   #offset-controls button { padding: 4px 10px; font-size: 12px; }
   .offset-hint { flex-basis: 100%; font-size: 11px; }
+  #group-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px 10px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    color: var(--dim);
+    background: #1a1e26;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+  }
+  .group-title { color: var(--text); font-weight: 600; }
+  #group-controls label { display: flex; align-items: center; gap: 5px; }
+  #group-controls input[type=number] {
+    width: 52px;
+    background: #2c3342;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 3px 5px;
+    font-family: inherit;
+    direction: ltr;
+    text-align: center;
+  }
+  #group-controls select {
+    background: #2c3342;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 4px;
+    font-family: inherit;
+  }
+  #group-controls button { padding: 4px 12px; font-size: 12px; }
+  .group-hint { flex-basis: 100%; font-size: 11px; }
 
   .cue {
     display: flex;
@@ -216,7 +252,7 @@
     text-align: left;
   }
   .cue .time:hover { color: var(--accent); }
-  .cue .text { flex: 1; font-size: 16px; }
+  .cue .text { flex: 1; font-size: 16px; white-space: pre-line; }
   .cue .text input {
     width: 100%;
     background: #141821;
@@ -323,6 +359,21 @@
       <button id="offset-plus" title="הכתוביות יופיעו מאוחר יותר">+50</button>
       <button id="offset-bake" title="מקבע את ההיסט בתוך זמני הכתוביות ומאפס את השדה">קבע בכתוביות</button>
       <span class="offset-hint">הכתוביות מקדימות? תן היסט חיובי. הייצוא כולל את ההיסט אוטומטית.</span>
+    </div>
+    <div id="group-controls">
+      <span class="group-title">קיבוץ אוטומטי:</span>
+      <select id="grp-layout">
+        <option value="1" selected>שורה אחת</option>
+        <option value="2">שתי שורות</option>
+        <option value="word">מילה-מילה</option>
+      </select>
+      <button id="grp-apply" class="primary">קבץ</button>
+      <label>מקס' תווים בשורה <input type="number" id="grp-chars" value="20" min="4" max="80"></label>
+      <label>מקס' מילים בשורה <input type="number" id="grp-words" value="3" min="0" max="12" title="0 = בלי הגבלה"></label>
+      <label>משך מינימלי (שניות) <input type="number" id="grp-min" value="0" min="0" step="0.1"></label>
+      <label>מרווח (ms) <input type="number" id="grp-gap" value="0" min="0" step="10"></label>
+      <label class="grp-chk"><input type="checkbox" id="grp-punct" checked> כתובית חדשה בסוף משפט</label>
+      <span class="group-hint">מפרק את הכל למילים ומרכיב מחדש לפי הכללים. אפשר לחזור אחורה עם ביטול.</span>
     </div>
   </div>
 </div>
@@ -784,7 +835,7 @@ document.getElementById('load-srt').addEventListener('change', async e => {
     if (timeIdx < 0) continue;
     const [a, z] = lines[timeIdx].split('-->');
     parsed.push({
-      text: lines.slice(timeIdx + 1).join(' ').trim(),
+      text: lines.slice(timeIdx + 1).join('\n').trim(),
       start: parseSrtTime(a),
       end: parseSrtTime(z),
     });
@@ -807,6 +858,95 @@ document.getElementById('load-media').addEventListener('change', e => {
   toast('המדיה נטענה');
   e.target.value = '';
 });
+
+// ---- auto grouping ----
+function flattenToWords() {
+  const words = [];
+  for (const c of cues) {
+    const parts = c.text.trim().split(/\s+/).filter(Boolean);
+    if (parts.length <= 1) {
+      words.push({ text: c.text.trim(), start: c.start, end: c.end });
+      continue;
+    }
+    const dur = c.end - c.start;
+    const totalLen = parts.reduce((a, w) => a + w.length, 0);
+    let t = c.start;
+    parts.forEach((w, k) => {
+      const end = k === parts.length - 1 ? c.end : t + dur * (w.length / totalLen);
+      words.push({ text: w, start: +t.toFixed(3), end: +end.toFixed(3) });
+      t = end;
+    });
+  }
+  return words;
+}
+
+function autoGroup() {
+  if (!cues.length) { toast('אין מילים לקבץ, קודם טען או תמלל'); return; }
+  const layout = document.getElementById('grp-layout').value;
+  const maxChars = Math.max(4, +document.getElementById('grp-chars').value || 20);
+  const maxWords = Math.max(0, +document.getElementById('grp-words').value || 0);
+  const minDur = Math.max(0, +document.getElementById('grp-min').value || 0);
+  const gapSec = Math.max(0, (+document.getElementById('grp-gap').value || 0) / 1000);
+  const breakPunct = document.getElementById('grp-punct').checked;
+
+  pushUndo();
+  const words = flattenToWords();
+  let out = [];
+
+  if (layout === 'word') {
+    out = words.map(w => ({ ...w }));
+  } else {
+    const numLines = +layout;
+    let lines = [[]];
+    let capWords = [];
+
+    const flush = () => {
+      if (capWords.length) {
+        const text = lines.map(l => l.map(w => w.text).join(' ')).filter(s => s).join('\n');
+        out.push({ text, start: capWords[0].start, end: capWords[capWords.length - 1].end });
+      }
+      lines = [[]];
+      capWords = [];
+    };
+
+    for (const w of words) {
+      let line = lines[lines.length - 1];
+      const lineLen = line.reduce((a, x) => a + x.text.length, 0) + line.length;
+      const fitsChars = line.length === 0 || lineLen + w.text.length <= maxChars;
+      const fitsWords = maxWords === 0 || line.length < maxWords;
+      if (!(fitsChars && fitsWords)) {
+        if (lines.length < numLines) {
+          lines.push([]);
+        } else {
+          flush();
+        }
+        line = lines[lines.length - 1];
+      }
+      line.push(w);
+      capWords.push(w);
+      if (breakPunct && /[.!?]$/.test(w.text)) flush();
+    }
+    flush();
+  }
+
+  for (let i = 0; i < out.length; i++) {
+    const c = out[i];
+    if (minDur && c.end - c.start < minDur) c.end = c.start + minDur;
+    const next = out[i + 1];
+    if (next && c.end > next.start - gapSec) {
+      c.end = Math.max(c.start + 0.05, next.start - gapSec);
+    }
+  }
+
+  cues = out.map(c => ({ text: c.text, start: +c.start.toFixed(3), end: +c.end.toFixed(3) }));
+  sel = anchor = 0;
+  render();
+  setSel(0, false);
+  toast(`קובצו ${cues.length} כתוביות`);
+}
+
+document.getElementById('grp-apply').addEventListener('click', autoGroup);
+document.getElementById('group-controls').addEventListener('keydown', e => e.stopPropagation());
 
 window.addEventListener('beforeunload', e => {
   if (undoStack.length) { e.preventDefault(); e.returnValue = ''; }
