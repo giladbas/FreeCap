@@ -57,6 +57,27 @@ function FC_getSequenceClips() {
     }
 }
 
+// Renders the sequence audio (in/out range; entire sequence when no in/out
+// is set) to outPath using the given export preset. This is the mix as you
+// hear it: trims, moves, gaps, speed changes, mutes - everything included.
+function FC_exportSequenceAudio(presetPath, outPath) {
+    try {
+        var seq = app.project.activeSequence;
+        if (!seq) return '{"error":"no_sequence"}';
+        var inSec = 0;
+        try {
+            inSec = seq.getInPointAsTime().seconds;
+        } catch (e1) {
+            try { inSec = parseFloat(seq.getInPoint()) || 0; } catch (e2) {}
+        }
+        var r = seq.exportAsMediaDirect(outPath, presetPath, 1); // 1 = in/out range
+        return '{"ok":true,"result":"' + FC_esc(String(r)) + '","inPoint":' + inSec.toFixed(3) +
+               ',"sequence":"' + FC_esc(seq.name) + '"}';
+    } catch (e) {
+        return '{"error":"' + FC_esc(e.toString()) + '"}';
+    }
+}
+
 // Imports a file (the exported SRT) into the project panel.
 function FC_importFile(path) {
     try {

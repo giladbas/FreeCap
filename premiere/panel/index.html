@@ -1029,184 +1029,175 @@ btnCancel.addEventListener('click', () => {
   toast('התמלול בוטל');
 });
 
-// maps timeline time <-> media-file time based on how the clips sit on the
-// sequence (position, trim in/out), switching the preview file when needed
-function makeTimeMap(clips) {
-  let currentPath = decodeURI((audioEl.currentSrc || '').replace(/^file:\/\//, ''));
-  const load = (p, onReady) => {
-    if (p === currentPath) { onReady(); return; }
-    currentPath = p;
-    document.getElementById('media-name').textContent = p.split('/').pop();
-    audioEl.src = 'file://' + encodeURI(p);
-    audioEl.addEventListener('loadedmetadata', onReady, { once: true });
-  };
+// the exported sequence audio matches the timeline 1:1, shifted only by the
+// sequence in-point; the preview player plays that exported file
+function makeOffsetTimeMap(inPoint) {
+  if (!inPoint) return null; // identity - the core already behaves correctly
   return {
-    toTimeline(mediaT) {
-      for (const c of clips) {
-        if (c.path === currentPath && mediaT >= c.inPoint - 0.05 && mediaT <= c.outPoint + 0.05) {
-          return c.start + (mediaT - c.inPoint);
-        }
-      }
-      return -1;
-    },
+    toTimeline(mediaT) { return mediaT + inPoint; },
     seek(tlT, tlEnd, autoplay) {
-      const c = clips.find(x => tlT >= x.start - 0.05 && tlT < x.start + (x.outPoint - x.inPoint) + 0.05) || clips[0];
-      const mediaT = Math.max(0, c.inPoint + (tlT - c.start));
-      const mediaEnd = tlEnd == null ? null : Math.min(c.outPoint, c.inPoint + (tlEnd - c.start));
-      load(c.path, () => {
-        audioEl.currentTime = mediaT;
-        if (autoplay) {
-          cueEndStop = mediaEnd;
-          audioEl.play().catch(() => {});
-        }
-      });
+      audioEl.currentTime = Math.max(0, tlT - inPoint);
+      if (autoplay) {
+        cueEndStop = tlEnd == null ? null : tlEnd - inPoint;
+        audioEl.play().catch(() => {});
+      }
     }
   };
 }
 
-// place each transcribed word at its real sequence time, respecting every
-// clip's position and trim; words outside the used ranges are dropped
-function mapWordsToTimeline(clips, wordsByPath) {
-  const mapped = [];
-  for (const c of clips) {
-    for (const w of (wordsByPath[c.path] || [])) {
-      if (w.end <= c.inPoint + 0.01 || w.start >= c.outPoint - 0.01) continue;
-      const s = Math.max(c.inPoint, w.start), e = Math.min(c.outPoint, w.end);
-      mapped.push({
-        text: w.text,
-        start: +(c.start + (s - c.inPoint)).toFixed(3),
-        end: +(c.start + (e - c.inPoint)).toFixed(3),
-      });
+// find an audio export preset inside the user's own Premiere installation
+function findAudioPreset(fs) {
+  const apps = fs.readdirSync('/Applications').filter(n => n.startsWith('Adobe Premiere Pro')).sort().reverse();
+  for (const app of apps) {
+    const base = '/Applications/' + app + '/' + app + '.app/Contents/MediaIO/systempresets';
+    let dirs;
+    try { dirs = fs.readdirSync(base); } catch (e) { continue; }
+    const all = [];
+    for (const d of dirs) {
+      let files;
+      try { files = fs.readdirSync(base + '/' + d); } catch (e) { continue; }
+      for (const f of files) {
+        if (f.toLowerCase().endsWith('.epr')) all.push(base + '/' + d + '/' + f);
+      }
     }
+    const wav = all.find(p => /waveform audio 48/i.test(p)) || all.find(p => /waveform/i.test(p));
+    if (wav) return { preset: wav, ext: 'wav' };
+    const aac = all.find(p => /stereo aac.*48/i.test(p)) || all.find(p => /stereo aac/i.test(p));
+    if (aac) return { preset: aac, ext: 'aac' };
   }
-  mapped.sort((a, b) => a.start - b.start);
-  return mapped;
+  return null;
 }
 
 btnTranscribe.addEventListener('click', () => {
   if (!PP) { toast('הכפתור הזה עובד רק בתוך פרימייר. בדפדפן, טען קבצים עם כפתורי הטעינה.', 4000); return; }
-  window.FC_CEP.evalScript('FC_getSequenceClips()', res => {
-    let info;
-    try { info = JSON.parse(res); } catch { jobError('פרימייר החזיר תשובה לא צפויה', String(res).slice(0, 120)); return; }
-    if (info.error === 'no_sequence') { jobError('אין סיקוונס פתוח', 'פתח סיקוונס עם קליפ אודיו ונסה שוב'); return; }
-    if (info.error === 'no_clips') { jobError('לא נמצאו קליפים עם אודיו בסיקוונס', 'גרור את הקריינות לטיימליין, או סמן את הקליפים הרצויים'); return; }
-    if (info.error) { jobError('שגיאה מפרימייר', info.error); return; }
 
-    const clips = info.clips;
-    const paths = [...new Set(clips.map(c => c.path))];
-
-    let node;
-    try {
-      const path = window.FC_CEP.nodeRequire('path');
-      const fs = window.FC_CEP.nodeRequire('fs');
-      const cp = window.FC_CEP.nodeRequire('child_process');
-      const realExt = fs.realpathSync(window.FC_CEP.extensionPath());
-      node = { fs, cp, script: path.join(path.resolve(realExt, '..'), 'scripts', 'transcribe.py') };
-    } catch (e) {
-      jobError('הכנת התמלול נכשלה', String(e).slice(0, 160));
-      return;
+  let node, presetInfo, outPath;
+  try {
+    const path = window.FC_CEP.nodeRequire('path');
+    const fs = window.FC_CEP.nodeRequire('fs');
+    const cp = window.FC_CEP.nodeRequire('child_process');
+    const os = window.FC_CEP.nodeRequire('os');
+    const crypto = window.FC_CEP.nodeRequire('crypto');
+    const realExt = fs.realpathSync(window.FC_CEP.extensionPath());
+    node = { path, fs, cp, os, crypto, script: path.join(path.resolve(realExt, '..'), 'scripts', 'transcribe.py') };
+    presetInfo = findAudioPreset(fs);
+    if (!presetInfo) { jobError('לא מצאתי preset ייצוא אודיו בהתקנת פרימייר', 'ספר לי על זה ואוסיף תמיכה בהתקנה שלך'); return; }
+    for (const f of fs.readdirSync(os.tmpdir())) {
+      if (/^freecap-\d+\.(wav|aac)$/.test(f)) { try { fs.unlinkSync(path.join(os.tmpdir(), f)); } catch (e) {} }
     }
+    outPath = path.join(os.tmpdir(), 'freecap-' + Date.now() + '.' + presetInfo.ext);
+  } catch (e) {
+    jobError('הכנת התמלול נכשלה', String(e).slice(0, 160));
+    return;
+  }
 
-    audioEl.src = 'file://' + encodeURI(paths[0]);
-    document.getElementById('media-name').textContent = paths[0].split('/').pop();
+  jobShow('מייצא את האודיו מהסיקוונס');
+  jobIndeterminate('פרימייר מרנדר את טווח ה-in/out (בלי סימון: כל הסיקוונס). מה שמושתק לא ייכנס.');
+  btnTranscribe.disabled = true;
+
+  const esc = s => s.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  window.FC_CEP.evalScript('FC_exportSequenceAudio("' + esc(presetInfo.preset) + '","' + esc(outPath) + '")', res => {
+    let info;
+    try { info = JSON.parse(res); } catch { btnTranscribe.disabled = false; jobError('פרימייר החזיר תשובה לא צפויה', String(res).slice(0, 120)); return; }
+    if (info.error === 'no_sequence') { btnTranscribe.disabled = false; jobError('אין סיקוונס פתוח', 'פתח סיקוונס ונסה שוב'); return; }
+    if (info.error) { btnTranscribe.disabled = false; jobError('הייצוא מפרימייר נכשל', info.error); return; }
+    let size = 0;
+    try { size = node.fs.statSync(outPath).size; } catch (e) {}
+    if (size < 1000) { btnTranscribe.disabled = false; jobError('הייצוא לא הפיק קובץ אודיו', String(info.result || '').slice(0, 120)); return; }
+
+    const inPoint = info.inPoint || 0;
+    audioEl.src = 'file://' + encodeURI(outPath);
+    document.getElementById('media-name').textContent = 'אודיו מהטיימליין: ' + (info.sequence || '');
 
     const lang = document.getElementById('pp-lang').value;
-    const wordsByPath = {};
-    btnTranscribe.disabled = true;
 
-    const finish = () => {
+    const applyWords = (words) => {
       btnTranscribe.disabled = false;
-      const mapped = mapWordsToTimeline(clips, wordsByPath);
-      if (!mapped.length) { jobError('לא נמצא דיבור בתחומי הקליפים שבטיימליין', 'בדוק שסימנת את קליפ הקריינות, או שהטראק הנכון פעיל'); return; }
+      if (!words.length) { jobError('לא נמצא דיבור באודיו של הסיקוונס', 'בדוק שטראק הקריינות לא מושתק ושה-in/out מכסה אותו'); return; }
       pushUndo();
-      cues = mapped;
-      timeMap = makeTimeMap(clips);
+      cues = words.map(w => ({ text: w.text, start: +(w.start + inPoint).toFixed(3), end: +(w.end + inPoint).toFixed(3) }));
+      timeMap = makeOffsetTimeMap(inPoint);
       exportName = (info.sequence || 'captions') + ' - freecap';
       sel = anchor = 0;
       render();
       setSel(0, false);
       jobHide();
-      toast('תומללו ' + mapped.length + ' מילים לפי הטיימליין (' + clips.length + ' קליפים). M מאחד לשורות, Enter מתקן.', 5000);
+      toast('תומללו ' + cues.length + ' מילים מהאודיו של הטיימליין. M מאחד לשורות, Enter מתקן.', 5000);
     };
 
-    const runNext = (idx) => {
-      if (idx >= paths.length) { finish(); return; }
-      const mediaPath = paths[idx];
-      const mediaName = mediaPath.split('/').pop();
-      const jsonPath = mediaPath.replace(/\.[^.\/]+$/, '') + '.words.json';
-      const tag = paths.length > 1 ? ' (' + (idx + 1) + '/' + paths.length + ')' : '';
+    // identical timeline audio (same language) transcribed before? reuse it
+    let cacheFile = null;
+    try {
+      const md5 = node.crypto.createHash('md5').update(node.fs.readFileSync(outPath)).digest('hex');
+      const cacheDir = node.path.join(node.os.homedir(), '.freecap-cache');
+      node.fs.mkdirSync(cacheDir, { recursive: true });
+      cacheFile = node.path.join(cacheDir, md5 + '.' + (lang || 'auto') + '.words.json');
+      if (node.fs.existsSync(cacheFile)) {
+        applyWords(JSON.parse(node.fs.readFileSync(cacheFile, 'utf8')));
+        return;
+      }
+    } catch (e) {}
 
-      // a transcript newer than the media already sits next to it? reuse it
-      try {
-        if (node.fs.existsSync(jsonPath) && node.fs.statSync(jsonPath).mtimeMs > node.fs.statSync(mediaPath).mtimeMs) {
-          wordsByPath[mediaPath] = JSON.parse(node.fs.readFileSync(jsonPath, 'utf8'));
-          runNext(idx + 1);
-          return;
+    jobShow('מתמלל את האודיו של הסיקוונס');
+    jobIndeterminate('מכין את מנוע התמלול...');
+
+    const cmd = 'python3 -u ' + shq(node.script) + ' ' + shq(outPath) + ' --progress' + (lang ? ' --language ' + lang : '');
+    const child = node.cp.spawn('/bin/zsh', ['-lc', cmd]);
+    ppChild = child;
+    let errbuf = '', linebuf = '', duration = 0, resultPath = '';
+
+    child.stdout.on('data', d => {
+      linebuf += String(d);
+      const lines = linebuf.split('\n');
+      linebuf = lines.pop();
+      for (const line of lines) {
+        const m = line.match(/^FC (\w+)\s*(.*)$/);
+        if (!m) continue;
+        const kind = m[1], rest = m[2];
+        if (kind === 'STAGE' && rest === 'model') jobIndeterminate('טוען את המודל. בהרצה הראשונה יש הורדה של כ-3GB, סבלנות.');
+        else if (kind === 'STAGE' && rest === 'transcribe') jobIndeterminate('המודל נטען, מתחיל לתמלל...');
+        else if (kind === 'DOWNLOAD') jobIndeterminate('מוריד את המודל: ירדו ' + rest + 'MB מתוך בערך 3,100 (קורה רק בפעם הראשונה)');
+        else if (kind === 'DURATION') duration = parseFloat(rest) || 0;
+        else if (kind === 'PROGRESS') {
+          const parts = rest.split(' ');
+          const pct = +parts[0], at = +parts[1];
+          jobProgress(pct, duration ? ('תומלל ' + fmtClock(at) + ' מתוך ' + fmtClock(duration)) : (pct + '%'));
         }
-      } catch (e) {}
+        else if (kind === 'RESULT') resultPath = rest;
+      }
+    });
 
-      jobShow('מתמלל: ' + mediaName + tag);
-      jobIndeterminate('מכין את מנוע התמלול...');
+    child.stderr.on('data', d => {
+      errbuf += d;
+      const m = String(d).match(/(\d{1,3})%/);
+      if (m) jobDetail.textContent = 'מוריד את המודל... ' + m[1] + '% (קורה רק בפעם הראשונה)';
+    });
 
-      const cmd = 'python3 -u ' + shq(node.script) + ' ' + shq(mediaPath) + ' --progress' + (lang ? ' --language ' + lang : '');
-      const child = node.cp.spawn('/bin/zsh', ['-lc', cmd]);
-      ppChild = child;
-      let errbuf = '', linebuf = '', duration = 0, resultPath = '';
+    child.on('error', e => {
+      ppChild = null;
+      btnTranscribe.disabled = false;
+      jobError('לא הצלחתי להריץ את התמלול', String(e).slice(0, 150));
+    });
 
-      child.stdout.on('data', d => {
-        linebuf += String(d);
-        const lines = linebuf.split('\n');
-        linebuf = lines.pop();
-        for (const line of lines) {
-          const m = line.match(/^FC (\w+)\s*(.*)$/);
-          if (!m) continue;
-          const kind = m[1], rest = m[2];
-          if (kind === 'STAGE' && rest === 'model') jobIndeterminate('טוען את המודל. בהרצה הראשונה יש הורדה של כ-3GB, סבלנות.');
-          else if (kind === 'STAGE' && rest === 'transcribe') jobIndeterminate('המודל נטען, מתחיל לתמלל...');
-          else if (kind === 'DOWNLOAD') jobIndeterminate('מוריד את המודל: ירדו ' + rest + 'MB מתוך בערך 3,100 (קורה רק בפעם הראשונה)');
-          else if (kind === 'DURATION') duration = parseFloat(rest) || 0;
-          else if (kind === 'PROGRESS') {
-            const parts = rest.split(' ');
-            const pct = +parts[0], at = +parts[1];
-            jobProgress(pct, (duration ? ('תומלל ' + fmtClock(at) + ' מתוך ' + fmtClock(duration)) : (pct + '%')) + tag);
-          }
-          else if (kind === 'RESULT') resultPath = rest;
-        }
-      });
-
-      child.stderr.on('data', d => {
-        errbuf += d;
-        const m = String(d).match(/(\d{1,3})%/);
-        if (m) jobDetail.textContent = 'מוריד את המודל... ' + m[1] + '% (קורה רק בפעם הראשונה)';
-      });
-
-      child.on('error', e => {
-        ppChild = null;
+    child.on('close', code => {
+      if (ppChild !== child) return; // canceled by the user
+      ppChild = null;
+      if (code !== 0) {
         btnTranscribe.disabled = false;
-        jobError('לא הצלחתי להריץ את התמלול', String(e).slice(0, 150));
-      });
-
-      child.on('close', code => {
-        if (ppChild !== child) return; // canceled by the user
-        ppChild = null;
-        if (code !== 0) {
-          btnTranscribe.disabled = false;
-          const fe = friendlyError(code, errbuf);
-          jobError(fe[0], fe[1]);
-          return;
-        }
-        try {
-          wordsByPath[mediaPath] = JSON.parse(node.fs.readFileSync(resultPath || jsonPath, 'utf8'));
-        } catch (e) {
-          btnTranscribe.disabled = false;
-          jobError('התמלול הסתיים אבל קובץ התוצאה חסר', jsonPath);
-          return;
-        }
-        runNext(idx + 1);
-      });
-    };
-
-    runNext(0);
+        const fe = friendlyError(code, errbuf);
+        jobError(fe[0], fe[1]);
+        return;
+      }
+      const jsonPath = resultPath || outPath.replace(/\.[^.\/]+$/, '') + '.words.json';
+      try {
+        const words = JSON.parse(node.fs.readFileSync(jsonPath, 'utf8'));
+        if (cacheFile) { try { node.fs.copyFileSync(jsonPath, cacheFile); } catch (e) {} }
+        applyWords(words);
+      } catch (e) {
+        btnTranscribe.disabled = false;
+        jobError('התמלול הסתיים אבל קובץ התוצאה חסר', jsonPath);
+      }
+    });
   });
 });
 
