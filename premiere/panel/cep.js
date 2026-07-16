@@ -8,7 +8,9 @@ window.FC_CEP = {
   },
 
   extensionPath: function () {
-    return decodeURI(window.__adobe_cep__.getSystemPath('extension'));
+    // some CEP hosts return a file:// URI, others a plain path - normalize
+    var p = decodeURI(window.__adobe_cep__.getSystemPath('extension'));
+    return p.replace(/^file:\/\//, '');
   },
 
   nodeRequire: function (mod) {

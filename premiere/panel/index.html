@@ -897,17 +897,19 @@ btnTranscribe.addEventListener('click', () => {
     audioEl.src = 'file://' + encodeURI(mediaPath);
     document.getElementById('media-name').textContent = mediaName;
 
-    let path, fs, cp;
+    let script, cmd, cp, fs;
     try {
-      path = window.FC_CEP.nodeRequire('path');
+      const path = window.FC_CEP.nodeRequire('path');
       fs = window.FC_CEP.nodeRequire('fs');
       cp = window.FC_CEP.nodeRequire('child_process');
-    } catch (e) { jobError('Node לא פעיל בפאנל', 'תקלת התקנה של הפאנל, לא שלך'); return; }
-
-    const realExt = fs.realpathSync(window.FC_CEP.extensionPath());
-    const script = path.join(path.resolve(realExt, '..'), 'scripts', 'transcribe.py');
-    const lang = document.getElementById('pp-lang').value;
-    const cmd = 'python3 -u ' + shq(script) + ' ' + shq(mediaPath) + ' --progress' + (lang ? ' --language ' + lang : '');
+      const realExt = fs.realpathSync(window.FC_CEP.extensionPath());
+      script = path.join(path.resolve(realExt, '..'), 'scripts', 'transcribe.py');
+      const lang = document.getElementById('pp-lang').value;
+      cmd = 'python3 -u ' + shq(script) + ' ' + shq(mediaPath) + ' --progress' + (lang ? ' --language ' + lang : '');
+    } catch (e) {
+      jobError('הכנת התמלול נכשלה', String(e).slice(0, 160));
+      return;
+    }
 
     jobShow('מתמלל: ' + mediaName);
     jobIndeterminate('מכין את מנוע התמלול...');
