@@ -73,9 +73,11 @@ The panel is unsigned during development, so the install script enables Adobe's 
 - English UI toggle
 - Styled caption presets for the overlay preview
 
-## Support
+## Updates and support
 
-Free and MIT-licensed. If it saved you a subscription, you can buy me a coffee: **[link coming soon]**
+The home of FreeCap is **https://github.com/giladbas/FreeCap** - source code, latest version, bug reports and requests. Grab the newest release any time at https://github.com/giladbas/FreeCap/releases/latest.
+
+Free and MIT-licensed. If it saved you a subscription, you can buy me a coffee on Gumroad: **https://giladbas.gumroad.com/l/freecap**
 
 ---
 
