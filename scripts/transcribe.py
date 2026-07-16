@@ -54,7 +54,33 @@ def main() -> None:
 
     fc("STAGE model")
     print(f"loading model {args.model} (first run downloads it)...", flush=True)
+
+    # while WhisperModel() downloads on first run, report cache growth so the
+    # panel can show download progress (tqdm mutes itself when piped)
+    stop_watch = None
+    if args.progress:
+        import threading
+
+        hub = Path.home() / ".cache" / "huggingface" / "hub"
+
+        def dir_size(p: Path) -> int:
+            return sum(f.stat().st_size for f in p.rglob("*") if f.is_file()) if p.exists() else 0
+
+        base = dir_size(hub)
+        stop_watch = threading.Event()
+
+        def watch():
+            while not stop_watch.is_set():
+                grew = (dir_size(hub) - base) // (1024 * 1024)
+                if grew > 5:
+                    fc(f"DOWNLOAD {grew}")
+                stop_watch.wait(2)
+
+        threading.Thread(target=watch, daemon=True).start()
+
     model = WhisperModel(args.model, device="auto", compute_type="auto")
+    if stop_watch:
+        stop_watch.set()
 
     fc("STAGE transcribe")
     print(f"transcribing {src.name}...", flush=True)

@@ -244,6 +244,7 @@ btnTranscribe.addEventListener('click', () => {
         const kind = m[1], rest = m[2];
         if (kind === 'STAGE' && rest === 'model') jobIndeterminate('טוען את המודל. בהרצה הראשונה יש הורדה של כ-3GB, סבלנות.');
         else if (kind === 'STAGE' && rest === 'transcribe') jobIndeterminate('המודל נטען, מתחיל לתמלל...');
+        else if (kind === 'DOWNLOAD') jobIndeterminate('מוריד את המודל: ירדו ' + rest + 'MB מתוך בערך 3,100 (קורה רק בפעם הראשונה)');
         else if (kind === 'DURATION') duration = parseFloat(rest) || 0;
         else if (kind === 'PROGRESS') {
           const parts = rest.split(' ');
