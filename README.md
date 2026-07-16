@@ -51,13 +51,22 @@ python3 scripts/embed.py my-video.words.json narration.m4a -o "review copy.html"
 
 ## Premiere Pro panel
 
-FreeCap runs as a panel inside Premiere (macOS, CEP):
+FreeCap runs as a panel inside Premiere Pro (macOS). Installation, step by step:
 
-```bash
-pip3 install faster-whisper
-./premiere/install-mac.sh
-# restart Premiere, then: Window > Extensions > FreeCap
-```
+1. **Put the folder somewhere permanent.** Unzip and move the `freecap` folder to Documents (or anywhere that is not Downloads). The panel runs from this folder, so don't delete or move it afterwards (if you do move it, just run the install script again).
+2. **Make sure Python is there.** Open Terminal (Cmd+Space, type "Terminal") and run:
+   ```bash
+   python3 --version
+   ```
+   If macOS offers to install developer tools, accept and wait. Or install from [python.org](https://www.python.org/downloads/).
+3. **Install the transcription engine** (one time):
+   ```bash
+   pip3 install faster-whisper
+   ```
+4. **Install the panel.** In Terminal type `bash `, drag the file `premiere/install-mac.sh` from the freecap folder into the window (this pastes its path), and press Enter.
+5. **Restart Premiere Pro**, then open: Window > Extensions > FreeCap.
+
+First transcription downloads the Whisper model (~3 GB, one time); the panel shows the download progress. After that, transcription starts in seconds.
 
 The panel adds two buttons on top of the editor:
 
@@ -84,3 +93,17 @@ Free and MIT-licensed. If it saved you a subscription, you can buy me a coffee o
 ## בעברית
 
 תמלול מקומי עם חותמות זמן לכל מילה, עורך שבו מסדרים את המילים לשורות עם המקלדת, וייצוא SRT נקי. הכל רץ אצלך על המחשב, שום דבר לא עולה לענן, בלי מנויים. נבנה על קריינות בעברית ועובד מצוין עם המודלים של ivrit.ai.
+
+### התקנה של הפאנל לפרימייר (מק)
+
+1. חלץ את הזיפ והעבר את תיקיית `freecap` למקום קבוע, למשל Documents (לא להשאיר ב-Downloads, הפאנל רץ מהתיקייה הזו).
+2. פתח טרמינל (Cmd+רווח, הקלד Terminal) והרץ `python3 --version`. אם המק מציע להתקין כלי פיתוח, אשר וחכה. אפשר גם להתקין מ-python.org.
+3. התקן את מנוע התמלול (פעם אחת): `pip3 install faster-whisper`
+4. הקלד בטרמינל `bash `, גרור לתוך החלון את הקובץ `premiere/install-mac.sh` מתוך התיקייה (זה מדביק את הנתיב), ולחץ Enter.
+5. הפעל את פרימייר מחדש: Window > Extensions > FreeCap.
+
+בתמלול הראשון יורד מודל של כ-3 ג'יגה (חד פעמי, רואים התקדמות בפאנל). מאז, תמלול מתחיל תוך שניות.
+
+### שימוש בלי פרימייר
+
+פותחים את `editor/index.html` בדפדפן בלחיצה כפולה, טוענים SRT או JSON ואת הווידאו, עורכים ומייצאים.
