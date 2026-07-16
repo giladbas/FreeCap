@@ -349,6 +349,9 @@ let undoStack = [];
 let redoStack = [];
 let cueEndStop = null;
 let offsetMs = 0;
+// hosts that arrange media on a timeline (the Premiere panel) install a map
+// between media-file time and timeline time; null means they are identical
+let timeMap = null;
 
 function offSec() { return offsetMs / 1000; }
 
@@ -564,6 +567,7 @@ function playCue() {
   if (!cues.length) return;
   const [lo] = selRange();
   const c = cues[lo];
+  if (timeMap) { timeMap.seek(c.start + offSec(), c.end + offSec(), true); return; }
   audioEl.currentTime = Math.max(0, c.start + offSec());
   cueEndStop = c.end + offSec();
   audioEl.play().catch(() => toast('טען קודם וידאו או אודיו'));
@@ -583,7 +587,9 @@ audioEl.addEventListener('loadedmetadata', () => {
 });
 
 function currentCueIndex() {
-  const t = audioEl.currentTime - offSec();
+  const tl = timeMap ? timeMap.toTimeline(audioEl.currentTime) : audioEl.currentTime;
+  if (tl < 0) return -1;
+  const t = tl - offSec();
   for (let i = 0; i < cues.length; i++) {
     if (t >= cues[i].start && t < cues[i].end) return i;
   }
@@ -654,7 +660,8 @@ listEl.addEventListener('click', e => {
   if (!row) return;
   const i = +row.dataset.i;
   if (e.target.classList.contains('time')) {
-    audioEl.currentTime = Math.max(0, cues[i].start + offSec());
+    if (timeMap) timeMap.seek(cues[i].start + offSec(), null, false);
+    else audioEl.currentTime = Math.max(0, cues[i].start + offSec());
     setSel(i, false);
     highlightPlaying();
     return;

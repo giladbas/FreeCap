@@ -4,44 +4,54 @@ function FC_esc(s) {
     return String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 }
 
-// Returns JSON: media file paths from the active sequence.
-// Timeline selection wins; otherwise every unique file on the audio tracks.
-function FC_getSequenceMedia() {
+// Returns JSON: the audio clips as they sit on the timeline, with their
+// position (start), source range (inPoint/outPoint) and media path, so the
+// panel can map transcribed words to real sequence time - respecting trims,
+// moves and gaps. Selection wins; then targeted audio tracks; then the first
+// audio track that has clips.
+function FC_getSequenceClips() {
     try {
         var seq = app.project.activeSequence;
         if (!seq) return '{"error":"no_sequence"}';
-        var paths = [];
-        var seen = {};
-        var i, clip, p;
+        var clips = [];
 
-        var sel = seq.getSelection();
-        for (i = 0; i < sel.length; i++) {
-            clip = sel[i];
-            if (clip && clip.projectItem && clip.projectItem.getMediaPath) {
-                p = clip.projectItem.getMediaPath();
-                if (p && !seen[p]) { seen[p] = 1; paths.push(p); }
-            }
+        function push(clip) {
+            if (!clip || !clip.projectItem || !clip.projectItem.getMediaPath) return;
+            var p = clip.projectItem.getMediaPath();
+            if (!p) return;
+            clips.push('{"path":"' + FC_esc(p) + '"' +
+                ',"start":' + clip.start.seconds.toFixed(3) +
+                ',"inPoint":' + clip.inPoint.seconds.toFixed(3) +
+                ',"outPoint":' + clip.outPoint.seconds.toFixed(3) + '}');
         }
 
-        if (paths.length === 0) {
-            for (var t = 0; t < seq.audioTracks.numTracks; t++) {
-                var track = seq.audioTracks[t];
-                for (var c = 0; c < track.clips.numItems; c++) {
-                    clip = track.clips[c];
-                    if (clip && clip.projectItem && clip.projectItem.getMediaPath) {
-                        p = clip.projectItem.getMediaPath();
-                        if (p && !seen[p]) { seen[p] = 1; paths.push(p); }
-                    }
+        var i, t, c, track;
+        var sel = seq.getSelection();
+        for (i = 0; i < sel.length; i++) {
+            if (sel[i] && sel[i].mediaType === 'Audio') push(sel[i]);
+        }
+
+        if (clips.length === 0) {
+            var anyTargeted = false;
+            for (t = 0; t < seq.audioTracks.numTracks; t++) {
+                track = seq.audioTracks[t];
+                var targeted = false;
+                try { targeted = track.isTargeted(); } catch (e2) {}
+                if (targeted && track.clips.numItems > 0) {
+                    for (c = 0; c < track.clips.numItems; c++) push(track.clips[c]);
+                    anyTargeted = true;
+                }
+            }
+            if (!anyTargeted) {
+                for (t = 0; t < seq.audioTracks.numTracks && clips.length === 0; t++) {
+                    track = seq.audioTracks[t];
+                    for (c = 0; c < track.clips.numItems; c++) push(track.clips[c]);
                 }
             }
         }
 
-        var out = '{"sequence":"' + FC_esc(seq.name) + '","paths":[';
-        for (i = 0; i < paths.length; i++) {
-            out += (i ? ',' : '') + '"' + FC_esc(paths[i]) + '"';
-        }
-        out += ']}';
-        return out;
+        if (clips.length === 0) return '{"error":"no_clips"}';
+        return '{"sequence":"' + FC_esc(seq.name) + '","clips":[' + clips.join(',') + ']}';
     } catch (e) {
         return '{"error":"' + FC_esc(e.toString()) + '"}';
     }
